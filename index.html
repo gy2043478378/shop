@@ -108,7 +108,9 @@ tr.filled td{background:var(--pinkXL)}
 const LS='handmade_shop_v1';
 let DB=JSON.parse(localStorage.getItem(LS)||'{}');
 function save(){localStorage.setItem(LS,JSON.stringify(DB));}
-DB.timers=DB.timers||[]; for(let i=0;i<30;i++) if(!DB.timers[i]||DB.timers[i].remain===undefined) DB.timers[i]={dur:3600,remain:3600,running:false};
+DB.timers=DB.timers||[];
+if(DB.timers.length>21)DB.timers.length=21;   // 只保留21个工位
+for(let i=0;i<21;i++) if(!DB.timers[i]||DB.timers[i].remain===undefined) DB.timers[i]={dur:3600,remain:3600,running:false};
 DB.restock=DB.restock||{};
 DB.money=DB.money||{date:null,items:Array.from({length:8},()=>({name:'',amt:''})),month:{}};
 DB.members=DB.members||[];
@@ -239,7 +241,7 @@ function renderTimer(){
  const done=DB.timers.filter(t=>t.remain<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">30个工位倒计时 · 默认60分钟/轮 · 到点自动提醒 · ±分键调整时长</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位倒计时 · 默认60分钟/轮 · 到点自动提醒 · ±分键调整时长</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -299,7 +301,7 @@ function renderTimer(){
  });
  mainEl.querySelector('#allStart').onclick=()=>{DB.timers.forEach(t=>{if(t.remain>0)t.running=true;});save();renderTimer();};
  mainEl.querySelector('#allPause').onclick=()=>{DB.timers.forEach(t=>t.running=false);save();renderTimer();};
- mainEl.querySelector('#allReset').onclick=()=>{if(confirm('确认重置全部30个倒计时？')){DB.timers.forEach(t=>{t.remain=t.dur;t.running=false;});save();renderTimer();}};
+ mainEl.querySelector('#allReset').onclick=()=>{if(confirm('确认重置全部21个倒计时？')){DB.timers.forEach(t=>{t.remain=t.dur;t.running=false;});save();renderTimer();}};
  mainEl.querySelector('#testRing').onclick=()=>{
    alarmBell(2);
    if(navigator.vibrate)navigator.vibrate([600,200,600]);
