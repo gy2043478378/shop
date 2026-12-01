@@ -241,7 +241,7 @@ function renderTimer(){
  const done=DB.timers.filter(t=>t.remain<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位倒计时 · 默认60分钟/轮 · 到点自动提醒 · ±分键调整时长</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位倒计时 · 按小时设置时长 · 到点自动提醒 · ±分键微调</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -263,10 +263,11 @@ function renderTimer(){
    d.className='tcard'+(t.running?' running':(finished?' done60':''));
    d.innerHTML=`<span class="tnum">${i+1}</span><span class="tbadge ${st}">${stTxt}</span>
    <div class="ttime" style="${finished?'color:var(--purple)':''}">${fmtHTML(Math.max(0,t.remain))}</div>
-   <div class="tsub" style="display:flex;align-items:center;gap:6px;justify-content:center">
+   <div class="tsub" style="display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap">
      <span>本轮时长</span>
-     <input class="setmin" type="number" min="1" max="720" inputmode="numeric" value="${Math.round(t.dur/60)}" style="width:64px;text-align:center;padding:4px;border-radius:8px;border:1.5px solid #f3cfdf;font-weight:bold;color:var(--pinkD)">
-     <span>分钟</span>
+     <input class="sethour" type="number" min="0.1" max="12" step="0.5" inputmode="decimal" value="${(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')||1}" style="width:64px;text-align:center;padding:4px;border-radius:8px;border:1.5px solid #f3cfdf;font-weight:bold;color:var(--pinkD)">
+     <span>小时</span>
+     <span style="font-size:11px;color:var(--muted)">(${Math.round(t.dur/60)}分钟)</span>
    </div>
    <div class="tbtns">
      <button class="${t.running?'bpause':'bstart'}" data-a="toggle">${finished?'↻ 再来一轮':(t.running?'⏸ 暂停':'▶ 开始')}</button>
@@ -278,7 +279,7 @@ function renderTimer(){
    </div>`;
    d.querySelector('[data-a=toggle]').onclick=()=>{
      if(finished){
-       t.remain=t.dur;t.running=true;toast('第 '+t.dur/60+' 分钟新一轮倒计时开始');
+       t.remain=t.dur;t.running=true;toast('新一轮 '+(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' 小时倒计时开始');
      } else t.running=!t.running;
      save();paintCard(d,t,i);
    };
@@ -289,11 +290,11 @@ function renderTimer(){
      t.remain=Math.max(0,Math.min(t.dur,t.remain+v));
      save();paintCard(d,t,i);
    });
-   d.querySelector('.setmin').onchange=e=>{
-     const m=Math.max(1,Math.min(720,parseInt(e.target.value)||60));
-     t.dur=m*60;t.remain=m*60;t.running=false;
+   d.querySelector('.sethour').onchange=e=>{
+     const h=Math.max(0.1,Math.min(12,parseFloat(e.target.value)||1));
+     t.dur=Math.round(h*3600);t.remain=t.dur;t.running=false;
      save();paintCard(d,t,i);
-     toast('已设为 '+m+' 分钟倒计时');
+     toast('已设为 '+h+' 小时（'+Math.round(t.dur/60)+' 分钟）倒计时');
    };
  }
  DB.timers.forEach((t,i)=>{
