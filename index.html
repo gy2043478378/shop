@@ -110,7 +110,25 @@ let DB=JSON.parse(localStorage.getItem(LS)||'{}');
 function save(){localStorage.setItem(LS,JSON.stringify(DB));}
 DB.timers=DB.timers||[];
 if(DB.timers.length>21)DB.timers.length=21;   // 只保留21个工位
-for(let i=0;i<21;i++) if(!DB.timers[i]||DB.timers[i].remain===undefined) DB.timers[i]={dur:3600,remain:3600,running:false};
+for(let i=0;i<21;i++){
+ if(!DB.timers[i]||DB.timers[i].remain===undefined) DB.timers[i]={dur:3600,remain:3600,running:false,endAt:0,warned:false};
+ const t=DB.timers[i];
+ if(t.endAt===undefined)t.endAt=t.running?Date.now()+t.remain*1000:0;  // 旧数据迁移
+ if(t.warned===undefined)t.warned=t.remain<=600;
+}
+/* 绝对时间计时：运行中记录结束时刻，剩余时间实时计算，后台冻结也不丢时间 */
+function remainOf(t){
+ if(t.running&&t.endAt)return Math.max(0,Math.ceil((t.endAt-Date.now())/1000));
+ return Math.max(0,t.remain);
+}
+function startTimer(t){
+ const r=remainOf(t);if(r<=0)return;
+ t.remain=r;t.endAt=Date.now()+r*1000;t.running=true;t.warned=r<=600;
+}
+function pauseTimer(t){
+ if(t.running&&t.endAt)t.remain=Math.max(0,Math.ceil((t.endAt-Date.now())/1000));
+ t.running=false;t.endAt=0;
+}
 DB.restock=DB.restock||{};
 DB.money=DB.money||{date:null,items:Array.from({length:8},()=>({name:'',amt:''})),month:{}};
 DB.members=DB.members||[];
@@ -223,25 +241,24 @@ PAGES.forEach(p=>{
 
 function render(){
  navEl.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.page===cur));
- clearInterval(globalTick);
  if(cur==='timer')renderTimer();
  if(cur==='restock')renderRestock();
  if(cur==='money'){moneyDayReset();renderMoney();}
  if(cur==='member')renderMember();
 }
 
-/* ---------------- 1. 拼豆计时器（倒计时模式） ---------------- */
-let globalTick=null;
+/* ---------------- 1. 拼豆计时器（倒计时模式 / 绝对时间） ---------------- */
 function fmtHTML(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;
  const mm=String(h>0?m:m).padStart(h>0?2:3,'0');
  return (h>0?h+':':'')+mm+':<span class="sec">'+String(ss).padStart(2,'0')+'</span>';}
 function renderTimer(){
- const running=DB.timers.filter(t=>t.running).length;
- const paused=DB.timers.filter(t=>!t.running&&t.remain>0&&t.remain<t.dur).length;
- const done=DB.timers.filter(t=>t.remain<=0).length;
+ const R=DB.timers.map(remainOf);
+ const running=DB.timers.filter((t,i)=>t.running&&R[i]>0).length;
+ const paused=DB.timers.filter((t,i)=>!t.running&&R[i]>0&&R[i]<t.dur).length;
+ const done=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位倒计时 · 按小时设置时长 · 到点自动提醒 · ±分键微调</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 后台/锁屏继续计时 · 切回自动对齐</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -256,13 +273,13 @@ function renderTimer(){
  <div id="timers"></div>`;
  const grid=mainEl.querySelector('#timers');
  function paintCard(d,t,i){
-   const finished=t.remain<=0;
+   const r=remainOf(t);
+   const finished=r<=0;
    const st=t.running?'run':(finished?'done':'wait');
    const stTxt=t.running?'倒计时中':(finished?'⏰ 时间到':'待开始');
-   const used=t.dur-t.remain;
    d.className='tcard'+(t.running?' running':(finished?' done60':''));
    d.innerHTML=`<span class="tnum">${i+1}</span><span class="tbadge ${st}">${stTxt}</span>
-   <div class="ttime" style="${finished?'color:var(--purple)':''}">${fmtHTML(Math.max(0,t.remain))}</div>
+   <div class="ttime" style="${finished?'color:var(--purple)':''}">${fmtHTML(r)}</div>
    <div class="tsub" style="display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap">
      <span>本轮时长</span>
      <input class="sethour" type="number" min="0.1" max="12" step="0.5" inputmode="decimal" value="${(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')||1}" style="width:64px;text-align:center;padding:4px;border-radius:8px;border:1.5px solid #f3cfdf;font-weight:bold;color:var(--pinkD)">
@@ -279,20 +296,25 @@ function renderTimer(){
    </div>`;
    d.querySelector('[data-a=toggle]').onclick=()=>{
      if(finished){
-       t.remain=t.dur;t.running=true;toast('新一轮 '+(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' 小时倒计时开始');
-     } else t.running=!t.running;
+       t.remain=t.dur;t.endAt=Date.now()+t.dur*1000;t.running=true;t.warned=t.dur<=600;
+       toast('新一轮 '+(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' 小时倒计时开始');
+     } else if(t.running){ pauseTimer(t); }
+     else { startTimer(t); }
      save();paintCard(d,t,i);
    };
-   d.querySelector('[data-a=reset]').onclick=()=>{t.remain=t.dur;t.running=false;save();paintCard(d,t,i);};
+   d.querySelector('[data-a=reset]').onclick=()=>{pauseTimer(t);t.remain=t.dur;t.warned=t.dur<=600;save();paintCard(d,t,i);};
    d.querySelectorAll('[data-adj]').forEach(b=>b.onclick=()=>{
      const v=parseInt(b.dataset.adj)*60;
+     if(t.running)pauseTimer(t);
      t.dur=Math.max(60,Math.min(720*60,t.dur+v));
      t.remain=Math.max(0,Math.min(t.dur,t.remain+v));
+     t.warned=t.remain<=600;
      save();paintCard(d,t,i);
    });
    d.querySelector('.sethour').onchange=e=>{
      const h=Math.max(0.1,Math.min(12,parseFloat(e.target.value)||1));
-     t.dur=Math.round(h*3600);t.remain=t.dur;t.running=false;
+     pauseTimer(t);
+     t.dur=Math.round(h*3600);t.remain=t.dur;t.warned=t.dur<=600;
      save();paintCard(d,t,i);
      toast('已设为 '+h+' 小时（'+Math.round(t.dur/60)+' 分钟）倒计时');
    };
@@ -300,34 +322,50 @@ function renderTimer(){
  DB.timers.forEach((t,i)=>{
    const d=document.createElement('div');paintCard(d,t,i);grid.appendChild(d);
  });
- mainEl.querySelector('#allStart').onclick=()=>{DB.timers.forEach(t=>{if(t.remain>0)t.running=true;});save();renderTimer();};
- mainEl.querySelector('#allPause').onclick=()=>{DB.timers.forEach(t=>t.running=false);save();renderTimer();};
- mainEl.querySelector('#allReset').onclick=()=>{if(confirm('确认重置全部21个倒计时？')){DB.timers.forEach(t=>{t.remain=t.dur;t.running=false;});save();renderTimer();}};
+ mainEl.querySelector('#allStart').onclick=()=>{DB.timers.forEach(t=>{if(remainOf(t)>0)startTimer(t);});save();renderTimer();};
+ mainEl.querySelector('#allPause').onclick=()=>{DB.timers.forEach(pauseTimer);save();renderTimer();};
+ mainEl.querySelector('#allReset').onclick=()=>{if(confirm('确认重置全部21个倒计时？')){DB.timers.forEach(t=>{pauseTimer(t);t.remain=t.dur;t.warned=t.dur<=600;});save();renderTimer();}};
  mainEl.querySelector('#testRing').onclick=()=>{
    alarmBell(2);
    if(navigator.vibrate)navigator.vibrate([600,200,600]);
    toast('🔔 闹铃测试：叮铃铃');
  };
- globalTick=setInterval(()=>{
-   let changed=false;
-   DB.timers.forEach(t=>{
-     if(t.running){
-       t.remain--;changed=true;
-       if(t.remain===600){alarm(2);toast('🔔 注意：还有10分钟就到时间啦！');}
-       if(t.remain<=0){t.running=false;alarm(3);toast('⏰ 倒计时结束！本轮时间到');}
-     }
-   });
-   if(changed){save();
-     grid.querySelectorAll('.tcard').forEach((d,i)=>paintCard(d,DB.timers[i],i));
-     const st=mainEl.querySelectorAll('.stat .n');
+}
+/* 切回前台/解锁：按真实时间自动校正，并补提醒后台期间到点的工位 */
+function onVisible(){
+ if(document.hidden||cur!=='timer')return;
+ let due=0;
+ DB.timers.forEach(t=>{if(t.running&&remainOf(t)<=0){pauseTimer(t);t.remain=0;t.warned=true;due++;}});
+ if(due)save();
+ renderTimer();
+ if(due){alarm(3);toast('⏰ 后台期间有 '+due+' 个工位已到时间');}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)onVisible();});
+window.addEventListener('focus',onVisible);
+window.addEventListener('pageshow',onVisible);
+/* 常驻心跳：独立于当前页面，切到别的功能页也能按时提醒；后台冻结后按真实时间自动对齐 */
+setInterval(()=>{
+ let redraw=false;
+ DB.timers.forEach(t=>{
+   if(!t.running)return;
+   const r=remainOf(t);
+   if(r>0&&r<=600&&!t.warned){t.warned=true;alarm(2);toast('🔔 注意：还有10分钟就到时间啦！');save();}
+   if(r<=0){pauseTimer(t);t.remain=0;t.warned=true;alarm(3);toast('⏰ 倒计时结束！本轮时间到');save();redraw=true;}
+ });
+ if(cur==='timer'){
+   if(redraw){renderTimer();}
+   else{
+     const grid=document.getElementById('timers');
+     if(grid)DB.timers.forEach((t,i)=>{const d=grid.children[i];if(d){const tt=d.querySelector('.ttime');if(tt)tt.innerHTML=fmtHTML(remainOf(t));}});
+     const st=document.querySelectorAll('.stat .n'),R=DB.timers.map(remainOf);
      if(st.length===3){
-       st[0].textContent=DB.timers.filter(t=>t.running).length;
-       st[1].textContent=DB.timers.filter(t=>!t.running&&t.remain>0&&t.remain<t.dur).length;
-       st[2].textContent=DB.timers.filter(t=>t.remain<=0).length;
+       st[0].textContent=DB.timers.filter((t,i)=>t.running&&R[i]>0).length;
+       st[1].textContent=DB.timers.filter((t,i)=>!t.running&&R[i]>0&&R[i]<t.dur).length;
+       st[2].textContent=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
      }
    }
- },1000);
-}
+ }
+},1000);
 
 /* ---------------- 2. 拼豆色号补货表 ---------------- */
 const SERIES={A:26,B:32,C:29,D:26,E:24,F:25,G:21,H:23,M:15};
