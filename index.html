@@ -299,7 +299,7 @@ function renderTimer(){
  const done=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 锁屏后网页会被系统冻结，请用「📅 系统闹钟」兜底</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 提前10分钟提醒1次 · 到点提醒 · 锁屏请用「📅 系统闹钟」兜底</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -449,7 +449,7 @@ setInterval(()=>{
  DB.timers.forEach((t,i)=>{
    if(!t.running)return;
    const r=remainOf(t);
-   if(r>0&&r<=600&&!t.warned){t.warned=true;alarm(2);toast('🔔 注意：还有10分钟就到时间啦！');save();}
+   if(r>0&&r<=600&&!t.warned){t.warned=true;alarm(1);toast('🔔 还有10分钟到时间（本轮仅提醒一次）');save();}
    if(r<=0){pauseTimer(t);t.remain=0;t.warned=true;alarm(3);toast('⏰ 倒计时结束！本轮时间到');save();redraw=true;ended.push(i+1);}
  });
  if(ended.length)notifyEnd(ended.join('、'));
