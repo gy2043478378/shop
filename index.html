@@ -257,6 +257,18 @@ function endClock(t){
  const tag=d.toDateString()===now.toDateString()?'':(new Date(now.getTime()+86400000).toDateString()===d.toDateString()?'明日 ':'后天 ');
  return tag+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
+/* 一键把到点时刻设进手机自带时钟（安卓 SET_ALARM intent，系统级闹钟，锁屏也响） */
+function setAlarmAt(t,idx){
+ if(!t||!t.running||!t.endAt){toast('请先开始这个工位的倒计时');return;}
+ const d=new Date(t.endAt),h=d.getHours(),m=d.getMinutes();
+ if(/Android/i.test(navigator.userAgent)){
+   const u='intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR='+h+';i.android.intent.extra.alarm.MINUTES='+m+';S.android.intent.extra.alarm.MESSAGE='+encodeURIComponent('拼豆工位'+idx+'时间到')+';end';
+   location.href=u;
+   toast('已打开手机时钟，点「保存」即设好闹钟');
+ }else{
+   toast('iPhone 请用「📅 系统闹钟」加入日历');
+ }
+}
 function runningList(){return DB.timers.map((t,i)=>({t:t,i:i,idx:i+1})).filter(o=>o.t.running&&remainOf(o.t)>0&&o.t.endAt);}
 function makeICS(){
  const list=runningList();
@@ -299,7 +311,11 @@ function renderTimer(){
  const done=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 提前10分钟提醒1次 · 到点提醒 · 锁屏请用「📅 系统闹钟」兜底</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 提前10分钟提醒1次 · 到点提醒</p>
+ <div class="card" style="font-size:12px;line-height:1.7;color:var(--muted);background:#fff8fb;border:1.5px solid #fbdce9">
+   ⚠️ <b style="color:var(--pinkD)">锁屏/退到后台不响是手机系统规则</b>：系统会冻结网页并禁止发声，网页改不了。<br>
+   ✅ <b style="color:var(--pinkD)">可靠办法</b>：开始倒计时后，点卡片上的「⏰ 到点 XX:XX · 点此设闹钟」，手机时钟会自动填好时间，点保存即可，锁屏也能响。
+ </div>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -324,7 +340,7 @@ function renderTimer(){
    d.className='tcard'+(t.running?' running':(finished?' done60':''));
    d.innerHTML=`<span class="tnum">${i+1}</span><span class="tbadge ${st}">${stTxt}</span>
    <div class="ttime" style="${finished?'color:var(--purple)':''}">${fmtHTML(r)}</div>
-   <div style="font-size:11px;color:var(--muted);margin-bottom:8px">${(t.running&&r>0&&t.endAt)?'🔔 到点 '+endClock(t):(finished?'本轮已结束':'未开始计时')}</div>
+   <button data-a="alarm" style="display:block;margin:0 auto 8px;font-size:11px;padding:4px 10px;border-radius:20px;border:1.5px solid #f6cfe0;background:#fff0f7;color:var(--pinkD);font-weight:bold">${(t.running&&r>0&&t.endAt)?'⏰ 到点 '+endClock(t)+' · 点此设闹钟':(finished?'本轮已结束':'未开始计时')}</button>
    <div class="tsub" style="display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap">
      <span>本轮时长</span>
      <input class="sethour" type="number" min="0.1" max="12" step="0.5" inputmode="decimal" value="${(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')||1}" style="width:64px;text-align:center;padding:4px;border-radius:8px;border:1.5px solid #f3cfdf;font-weight:bold;color:var(--pinkD)">
@@ -339,6 +355,7 @@ function renderTimer(){
      <button data-adj="-5">-5分</button><button data-adj="5">+5分</button>
      <button data-adj="-1">-1分</button><button data-adj="1">+1分</button>
    </div>`;
+   d.querySelector('[data-a=alarm]').onclick=()=>setAlarmAt(t,i+1);
    d.querySelector('[data-a=toggle]').onclick=()=>{
      if(finished){
        t.remain=t.dur;t.endAt=Date.now()+t.dur*1000;t.running=true;t.warned=t.dur<=600;
