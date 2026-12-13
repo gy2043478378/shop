@@ -251,6 +251,47 @@ function render(){
 function fmtHTML(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;
  const mm=String(h>0?m:m).padStart(h>0?2:3,'0');
  return (h>0?h+':':'')+mm+':<span class="sec">'+String(ss).padStart(2,'0')+'</span>';}
+/* 锁屏兜底：把到点时刻交给手机自带日历/时钟（系统级提醒，锁屏也响） */
+function endClock(t){
+ const d=new Date(t.endAt),now=new Date();
+ const tag=d.toDateString()===now.toDateString()?'':(new Date(now.getTime()+86400000).toDateString()===d.toDateString()?'明日 ':'后天 ');
+ return tag+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+function runningList(){return DB.timers.map((t,i)=>({t:t,i:i,idx:i+1})).filter(o=>o.t.running&&remainOf(o.t)>0&&o.t.endAt);}
+function makeICS(){
+ const list=runningList();
+ if(!list.length){toast('请先开始至少一个倒计时');return;}
+ const p=n=>String(n).padStart(2,'0');
+ const fmt=d=>d.getUTCFullYear()+p(d.getUTCMonth()+1)+p(d.getUTCDate())+'T'+p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+'Z';
+ let s='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ShouZuoDian//CN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:手作店计时提醒\r\n';
+ list.forEach(o=>{
+   const st=new Date(o.t.endAt),en=new Date(o.t.endAt+60000);
+   s+='BEGIN:VEVENT\r\nUID:timer'+o.idx+'-'+Math.floor(o.t.endAt/1000)+'@shouzuodian\r\nDTSTAMP:'+fmt(new Date())+'\r\nDTSTART:'+fmt(st)+'\r\nDTEND:'+fmt(en)+'\r\nSUMMARY:拼豆计时 工位'+o.idx+' 时间到\r\nDESCRIPTION:手作店工作台倒计时结束\r\n';
+   s+='BEGIN:VALARM\r\nTRIGGER:-PT0M\r\nACTION:DISPLAY\r\nDESCRIPTION:工位'+o.idx+' 时间到\r\nEND:VALARM\r\n';
+   if(remainOf(o.t)>600)s+='BEGIN:VALARM\r\nTRIGGER:-PT10M\r\nACTION:DISPLAY\r\nDESCRIPTION:工位'+o.idx+' 还有10分钟\r\nEND:VALARM\r\n';
+   s+='END:VEVENT\r\n';
+ });
+ s+='END:VCALENDAR\r\n';
+ try{
+   const url=URL.createObjectURL(new Blob([s],{type:'text/calendar;charset=utf-8'}));
+   const a=document.createElement('a');a.href=url;a.download='手作店计时闹钟.ics';document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),15000);
+   toast('已生成闹钟文件 → 点开它加入手机日历，锁屏也会响');
+ }catch(e){toast('生成失败，请改用「复制到点时间」手动设闹钟');}
+}
+function copyEnds(){
+ const list=runningList();
+ if(!list.length){toast('请先开始至少一个倒计时');return;}
+ const txt='拼豆计时到点时间\n'+list.map(o=>'工位'+o.idx+'：'+endClock(o.t)).join('\n')+'\n（到手机「时钟」App 按以上时间设闹钟，锁屏也会响）';
+ const done=()=>toast('已复制 → 打开手机「时钟」App 按时间设闹钟');
+ if(navigator.clipboard&&navigator.clipboard.writeText){
+   navigator.clipboard.writeText(txt).then(done).catch(()=>fallbackCopy(txt,done));
+ }else fallbackCopy(txt,done);
+}
+function fallbackCopy(txt,cb){
+ const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';
+ document.body.appendChild(ta);ta.select();try{document.execCommand('copy');cb();}catch(e){toast('复制失败，请按卡片上的到点时间手动设闹钟');}ta.remove();
+}
 function renderTimer(){
  const R=DB.timers.map(remainOf);
  const running=DB.timers.filter((t,i)=>t.running&&R[i]>0).length;
@@ -258,7 +299,7 @@ function renderTimer(){
  const done=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 后台继续计时 · 需退到后台也响铃请开下方开关</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 锁屏后网页会被系统冻结，请用「📅 系统闹钟」兜底</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -270,6 +311,8 @@ function renderTimer(){
    <button class="btn line sm" id="allReset">↺ 全部重置</button>
    <button class="btn sm" id="testRing" style="background:linear-gradient(135deg,#c9b3e8,#9f86cf)">🔔 试听铃声</button>
    <button class="btn sm" id="keepBtn"></button>
+   <button class="btn sm" id="icsBtn" style="background:linear-gradient(135deg,#ffc9dd,#f49ac0);color:#fff">📅 系统闹钟</button>
+   <button class="btn sm" id="copyBtn" style="background:linear-gradient(135deg,#c9b3e8,#9f86cf);color:#fff">📋 复制到点时间</button>
  </div>
  <div id="timers"></div>`;
  const grid=mainEl.querySelector('#timers');
@@ -281,6 +324,7 @@ function renderTimer(){
    d.className='tcard'+(t.running?' running':(finished?' done60':''));
    d.innerHTML=`<span class="tnum">${i+1}</span><span class="tbadge ${st}">${stTxt}</span>
    <div class="ttime" style="${finished?'color:var(--purple)':''}">${fmtHTML(r)}</div>
+   <div style="font-size:11px;color:var(--muted);margin-bottom:8px">${(t.running&&r>0&&t.endAt)?'🔔 到点 '+endClock(t):(finished?'本轮已结束':'未开始计时')}</div>
    <div class="tsub" style="display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap">
      <span>本轮时长</span>
      <input class="sethour" type="number" min="0.1" max="12" step="0.5" inputmode="decimal" value="${(t.dur/3600).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')||1}" style="width:64px;text-align:center;padding:4px;border-radius:8px;border:1.5px solid #f3cfdf;font-weight:bold;color:var(--pinkD)">
@@ -340,10 +384,12 @@ function renderTimer(){
  paintKeepBtn();
  keepBtn.onclick=()=>{
    DB.keepAwake=!DB.keepAwake;save();
-   if(DB.keepAwake){enableKeep();toast('已开启：手机保持亮屏，后台也能响铃，建议插电');}
+   if(DB.keepAwake){enableKeep();toast('已开启：不自动锁屏时后台可响铃；手动锁屏仍会静音');}
    else{disableKeep();toast('已关闭后台响铃');}
    paintKeepBtn();
  };
+ mainEl.querySelector('#icsBtn').onclick=makeICS;
+ mainEl.querySelector('#copyBtn').onclick=copyEnds;
 }
 /* 切回前台/解锁：按真实时间自动校正，并补提醒后台期间到点的工位 */
 function onVisible(){
