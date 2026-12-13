@@ -258,7 +258,7 @@ function renderTimer(){
  const done=DB.timers.filter((t,i)=>!t.running&&R[i]<=0).length;
  mainEl.innerHTML=`
  <h1>⏱ 拼豆计时器</h1>
- <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 后台/锁屏继续计时 · 切回自动对齐</p>
+ <p style="font-size:13px;color:var(--muted);margin-bottom:12px">21个工位 · 按小时设置 · 后台继续计时 · 需退到后台也响铃请开下方开关</p>
  <div class="stats">
    <div class="stat"><div class="n">${running}</div><div class="l">运行中</div></div>
    <div class="stat"><div class="n">${paused}</div><div class="l">已暂停</div></div>
@@ -269,6 +269,7 @@ function renderTimer(){
    <button class="btn sm" id="allPause">⏸ 全部暂停</button>
    <button class="btn line sm" id="allReset">↺ 全部重置</button>
    <button class="btn sm" id="testRing" style="background:linear-gradient(135deg,#c9b3e8,#9f86cf)">🔔 试听铃声</button>
+   <button class="btn sm" id="keepBtn"></button>
  </div>
  <div id="timers"></div>`;
  const grid=mainEl.querySelector('#timers');
@@ -330,28 +331,82 @@ function renderTimer(){
    if(navigator.vibrate)navigator.vibrate([600,200,600]);
    toast('🔔 闹铃测试：叮铃铃');
  };
+ const keepBtn=mainEl.querySelector('#keepBtn');
+ function paintKeepBtn(){
+   keepBtn.textContent=DB.keepAwake?'🔒 后台响铃：已开':'🔒 后台响铃：已关';
+   keepBtn.style.background=DB.keepAwake?'linear-gradient(135deg,#7fd6b8,#4db894)':'#f0dbe6';
+   keepBtn.style.color=DB.keepAwake?'#fff':'#b8799a';
+ }
+ paintKeepBtn();
+ keepBtn.onclick=()=>{
+   DB.keepAwake=!DB.keepAwake;save();
+   if(DB.keepAwake){enableKeep();toast('已开启：手机保持亮屏，后台也能响铃，建议插电');}
+   else{disableKeep();toast('已关闭后台响铃');}
+   paintKeepBtn();
+ };
 }
 /* 切回前台/解锁：按真实时间自动校正，并补提醒后台期间到点的工位 */
 function onVisible(){
  if(document.hidden||cur!=='timer')return;
- let due=0;
- DB.timers.forEach(t=>{if(t.running&&remainOf(t)<=0){pauseTimer(t);t.remain=0;t.warned=true;due++;}});
- if(due)save();
+ let ended=[];
+ DB.timers.forEach((t,i)=>{if(t.running&&remainOf(t)<=0){pauseTimer(t);t.remain=0;t.warned=true;ended.push(i+1);}});
+ if(ended.length)save();
  renderTimer();
- if(due){alarm(3);toast('⏰ 后台期间有 '+due+' 个工位已到时间');}
+ if(ended.length){alarm(3);toast('⏰ 后台期间工位 '+ended.join('、')+' 已到时间');notifyEnd(ended.join('、'));}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)onVisible();});
 window.addEventListener('focus',onVisible);
 window.addEventListener('pageshow',onVisible);
+/* ===== 后台响铃模式：屏幕常亮 + 静音保活，防止系统冻结网页 ===== */
+let wakeLock=null,keepAudio=null;
+DB.keepAwake=DB.keepAwake||false;
+const SILENT_WAV='data:audio/wav;base64,UklGRsQPAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YaAPAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+async function enableKeep(){
+ if('wakeLock' in navigator&&!wakeLock){
+   try{
+     wakeLock=await navigator.wakeLock.request('screen');
+     wakeLock.addEventListener('release',()=>{wakeLock=null;});
+   }catch(e){}
+ }
+ if(!keepAudio){
+   // 极轻音量的静音循环音频：安卓Chrome据此认为"页面在播放媒体"，后台不冻结脚本
+   try{
+     keepAudio=new Audio(SILENT_WAV);
+     keepAudio.loop=true;keepAudio.volume=0.01;
+     keepAudio.play().catch(()=>{});
+   }catch(e){}
+ }
+ if('Notification' in window&&Notification.permission==='default'){
+   try{Notification.requestPermission();}catch(e){}
+ }
+}
+function disableKeep(){
+ if(wakeLock){try{wakeLock.release();}catch(e){}wakeLock=null;}
+ if(keepAudio){try{keepAudio.pause();}catch(e){}keepAudio=null;}
+}
+function notifyEnd(parts){
+ try{
+   if(!('Notification' in window)||Notification.permission!=='granted')return;
+   const body='工位 '+parts+' 倒计时结束';
+   if(navigator.serviceWorker){
+     navigator.serviceWorker.ready.then(reg=>reg.showNotification('⏰ 拼豆计时到点',{body:body,icon:'icon-192.png',tag:'timer-end'})).catch(()=>{});
+   }else new Notification('⏰ 拼豆计时到点',{body:body,icon:'icon-192.png'});
+ }catch(e){}
+}
+if(DB.keepAwake)enableKeep();
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&DB.keepAwake&&!wakeLock)enableKeep();
+});
 /* 常驻心跳：独立于当前页面，切到别的功能页也能按时提醒；后台冻结后按真实时间自动对齐 */
 setInterval(()=>{
- let redraw=false;
- DB.timers.forEach(t=>{
+ let redraw=false,ended=[];
+ DB.timers.forEach((t,i)=>{
    if(!t.running)return;
    const r=remainOf(t);
    if(r>0&&r<=600&&!t.warned){t.warned=true;alarm(2);toast('🔔 注意：还有10分钟就到时间啦！');save();}
-   if(r<=0){pauseTimer(t);t.remain=0;t.warned=true;alarm(3);toast('⏰ 倒计时结束！本轮时间到');save();redraw=true;}
+   if(r<=0){pauseTimer(t);t.remain=0;t.warned=true;alarm(3);toast('⏰ 倒计时结束！本轮时间到');save();redraw=true;ended.push(i+1);}
  });
+ if(ended.length)notifyEnd(ended.join('、'));
  if(cur==='timer'){
    if(redraw){renderTimer();}
    else{
